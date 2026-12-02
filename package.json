@@ -46,8 +46,7 @@
 		"react-dom": "^18.0.0"
 	},
 	"dependencies": {
-		"@base-ui/react": "^1.9.0",
-		"@boxicons/core": "^1.0.6"
+		"@base-ui/react": "^1.9.0"
 	},
 	"devDependencies": {
 		"@eslint-react/eslint-plugin": "^5.28.8",

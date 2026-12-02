@@ -283,7 +283,7 @@ Notice's `Low` **is** diffed and matches: Figma's two drop shadows (`#00000026` 
 ## Running things
 
 ```bash
-npm install           # @boxicons/core is still a dependency but no longer the icon source
+npm install
 npm run build:icons   # builds the sprite from src/icons/; required before the preview
 npm run build:tokens  # then format the generated output, see traps above
 npm run preview       # static server on 8420, serves the repo root
