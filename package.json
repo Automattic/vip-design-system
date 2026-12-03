@@ -41,7 +41,8 @@
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
 		"check-types": "tsc --noEmit && tsc -p test/types/tsconfig.json",
-		"check:configuration": "node style-dictionary.config.js --check-configuration"
+		"check:configuration": "node style-dictionary.config.js --check-configuration",
+		"check:package": "node scripts/check-package.mjs"
 	},
 	"peerDependencies": {
 		"react": "^18.0.0",

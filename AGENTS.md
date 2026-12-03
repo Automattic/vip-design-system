@@ -52,18 +52,19 @@ dist/                  # Compiled output (generated — do not edit)
 
 ## Commands
 
-| Command                    | Purpose                                                   |
-| -------------------------- | --------------------------------------------------------- |
-| `npm run build`            | Build tokens, the library, the icon sprite and `vars.css` |
-| `npm run build:tokens`     | Run Style Dictionary to generate CSS from tokens          |
-| `npm run build:tokens-css` | Build `dist/tokens/vars.css` (runs inside `build`)        |
-| `npm run dev`              | Start Storybook dev server (port 6006)                    |
-| `npm run test`             | Run Vitest unit tests                                     |
-| `npm run lint`             | Run ESLint                                                |
-| `npm run lint:fix`         | Auto-fix ESLint issues                                    |
-| `npm run format`           | Auto-format with Prettier                                 |
-| `npm run format:check`     | Check Prettier formatting                                 |
-| `npm run check-types`      | TypeScript type checking                                  |
+| Command                    | Purpose                                                    |
+| -------------------------- | ---------------------------------------------------------- |
+| `npm run build`            | Build tokens, the library, the icon sprite and `vars.css`  |
+| `npm run build:tokens`     | Run Style Dictionary to generate CSS from tokens           |
+| `npm run build:tokens-css` | Build `dist/tokens/vars.css` (runs inside `build`)         |
+| `npm run dev`              | Start Storybook dev server (port 6006)                     |
+| `npm run test`             | Run Vitest unit tests                                      |
+| `npm run lint`             | Run ESLint                                                 |
+| `npm run lint:fix`         | Auto-fix ESLint issues                                     |
+| `npm run format`           | Auto-format with Prettier                                  |
+| `npm run format:check`     | Check Prettier formatting                                  |
+| `npm run check-types`      | TypeScript type checking                                   |
+| `npm run check:package`    | After a build, check the package ships every promised file |
 
 ## Before starting any work
 
@@ -120,8 +121,8 @@ it. Remove the marker in the same commit that builds the check.
    - `loupe check --changed`, with no new findings;
    - the shared agent hook, which runs the fast checks before an agent can
      finish its turn **(not built yet)**;
-   - `npm run check:package`, which confirms the built package contains every
-     file `package.json` promises **(not built yet)**;
+   - `npm run build`, then `npm run check:package`, which confirms the built
+     package contains every file `package.json` promises;
    - the component rendering correctly in the test app (`test/consumer/`),
      installed from the packed package **(not built yet)**;
    - the headless browser tests: computed styles, unresolved custom properties
