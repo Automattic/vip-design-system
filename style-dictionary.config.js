@@ -1,3 +1,4 @@
+import { format, resolveConfig } from 'prettier';
 import StyleDictionary from 'style-dictionary';
 import { buildConfiguration } from './scripts/style-dictionary/configuration.mjs';
 
@@ -48,8 +49,24 @@ function tokenDisplayValue(token, useRefs = false) {
 
 // ─── Custom formats ───────────────────────────────────────────────────────────
 
+/**
+ * Register a format whose output is run through Prettier before it is written,
+ * so a build leaves the committed files unchanged and the pre-commit format
+ * check passes. Prettier picks the parser from the destination's extension.
+ */
+function registerFormatted({ name, format: build }) {
+	StyleDictionary.registerFormat({
+		name,
+		format: async (args) =>
+			format(await build(args), {
+				...(await resolveConfig(args.file.destination)),
+				filepath: args.file.destination,
+			}),
+	});
+}
+
 /** Primitive tokens as plain CSS vars on :root */
-StyleDictionary.registerFormat({
+registerFormatted({
 	name: 'css/primitives',
 	format: ({ dictionary }) => {
 		const lines = dictionary.allTokens.map((t) => `\t--${t.name}: ${tokenDisplayValue(t, false)};`);
@@ -58,7 +75,7 @@ StyleDictionary.registerFormat({
 });
 
 /** Semantic tokens as CSS vars with light-dark() and @supports fallback */
-StyleDictionary.registerFormat({
+registerFormatted({
 	name: 'css/semantic-light-dark',
 	format: ({ dictionary }) => {
 		const fallback = [];
@@ -98,7 +115,7 @@ StyleDictionary.registerFormat({
 });
 
 /** Typography utility classes (.type-heading-1, .type-body-default, etc.) */
-StyleDictionary.registerFormat({
+registerFormatted({
 	name: 'css/typography-classes',
 	format: ({ dictionary }) => {
 		const classes = dictionary.allTokens
@@ -127,7 +144,7 @@ StyleDictionary.registerFormat({
 });
 
 /** Component tokens scoped to a CSS selector, with light-dark() for themed tokens */
-StyleDictionary.registerFormat({
+registerFormatted({
 	name: 'css/component-vars',
 	format: ({ dictionary, options }) => {
 		const selector = options?.selector ?? '.component';
@@ -173,7 +190,7 @@ StyleDictionary.registerFormat({
 });
 
 /** TypeScript map of token path → CSS var name */
-StyleDictionary.registerFormat({
+registerFormatted({
 	name: 'typescript/token-names',
 	format: ({ dictionary }) => {
 		const entries = dictionary.allTokens
@@ -193,7 +210,7 @@ StyleDictionary.registerFormat({
 });
 
 /** TypeScript breakpoints map */
-StyleDictionary.registerFormat({
+registerFormatted({
 	name: 'typescript/breakpoints',
 	format: ({ dictionary }) => {
 		const entries = dictionary.allTokens.map((t) => `\t${t.path.at(-1)}: ${t.$value}`);

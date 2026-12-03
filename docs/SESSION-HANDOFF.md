@@ -63,7 +63,7 @@ The order of work is in `docs/PROJECT-DIRECTION.md`. This list is the detail it 
 **F. Infrastructure**
 
 18. ~~`npm run build` deletes `dist/sprite.svg`, and Storybook icons 404 until `npm run build:icons` runs again.~~ Fixed 2026-12-03: the sprite is now built after Vite, so it survives the build and ships in the package.
-19. `npm run build:tokens` writes generated files unformatted, which dirties the tree and blocks the pre-commit hook.
+19. ~~`npm run build:tokens` writes generated files unformatted, which dirties the tree and blocks the pre-commit hook.~~ Fixed 2026-12-03: every token format now runs its output through Prettier before writing.
 
 **Still deferred from earlier:** Select's custom dropdown, Checkbox-list, Radio-list.
 
@@ -223,7 +223,7 @@ Other parallels, all verified by value:
 
 **`document.hasFocus()` must be true or any `:focus` test is meaningless.** An unfocused document matches no `:focus` rule. Click the page first via the `computer` tool, then Tab — a programmatic `.focus()` does not reliably trigger `:focus-visible`.
 
-**`npm run build:tokens` must be followed by a format pass.** The generator emits unformatted CSS; the committed files are Prettier'd. Without `npx prettier --write 'src/css/generated/**/*.css' 'src/tokens/*.ts'` the diff fills with wrapping noise and the pre-commit hook trips.
+**`npm run build:tokens` formats its own output** (since 2026-12-03). A separate Prettier pass is no longer needed; if a build leaves generated files changed, the tokens really changed.
 
 **Prettier has no parser for `.svg` or `.csv`.** `prettier --check .` skips them when globbing a directory, but errors if you name them explicitly. Edit `docs/decisions-log.csv` with a CSV writer, never `sed`.
 
