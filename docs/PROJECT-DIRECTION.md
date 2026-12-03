@@ -120,5 +120,6 @@ Today the project relies almost entirely on the bottom two rows. The top row onl
   - [x] Move to the company account and reconnect the tools.
   - [x] **Update the development dependencies (added 2026-11-23).** Storybook to 10.6.2 or later first, then Vitest, Vite, ESLint, PostCSS and Style Dictionary, re-running every check after each. Remove `@boxicons/core` if nothing uses it. This comes before the guardrails, so the new checks and tests are built on current tools rather than re-verified after an upgrade.
   - [ ] Guardrails: the rules in `AGENTS.md`, then the checks and tests, starting with making the package build its CSS.
+    - [ ] **Build the status data file (added 2026-12-03).** The one file described under Visibility, with every component and workstream and its status. Needed by the status-update check and by the test app's component list, which is written by hand until this exists. It also answers whether `docs/component-inventory.csv` can be retired.
   - [ ] Visibility: Storybook and the status page on Spacefast.
   - [ ] Redo the notice family under the new rules.
