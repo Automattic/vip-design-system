@@ -1,0 +1,15 @@
+/*
+ * Entry for the `./tokens` export (dist/tokens/vars.css).
+ *
+ * The design values alone, for products that want VIP colours, spacing and
+ * type without the reset, element styles, compositions, blocks or utilities.
+ * Built by scripts/build-tokens-css.mjs.
+ *
+ * Component tokens are left out on purpose: they are scoped to block classes,
+ * so without the blocks they never apply.
+ *
+ * Kept unlayered, as in index.css, so a consumer's own layers can read them.
+ */
+@import './generated/primitives.css';
+@import './generated/semantic.css';
+@import './generated/typography.css';

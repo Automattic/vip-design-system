@@ -23,7 +23,8 @@
 		"node": ">=22.13"
 	},
 	"scripts": {
-		"build": "npm run build:icons && npm run build:tokens && vite build",
+		"build": "npm run build:icons && npm run build:tokens && vite build && npm run build:tokens-css",
+		"build:tokens-css": "node scripts/build-tokens-css.mjs",
 		"build:icons": "node scripts/build-sprite.mjs",
 		"icons:sync": "node scripts/sync-icons.mjs",
 		"build:tokens": "node style-dictionary.config.js",

@@ -280,6 +280,20 @@ of HTML attribute order. Inline variables on the element that consumes the value
 and ordinary unlayered consumer CSS override layered attribute assignments.
 Forced-colors mode still substitutes `currentColor` for a box border.
 
+## Tokens without the rest of the CSS
+
+To use only the design values, import the tokens file instead of the full CSS:
+
+```js
+import '@automattic/vip-design-system/tokens';
+```
+
+It holds the primitive and semantic tokens as custom properties on `:root`,
+including the light and dark theme values, plus the `.type-*` typography
+classes. It has no reset, element styles, compositions, blocks or other
+utilities. Component tokens are left out because they only apply inside block
+classes. Like the full CSS, it is unlayered.
+
 ## Maintaining the options
 
 Configuration is part of the Style Dictionary token build:
