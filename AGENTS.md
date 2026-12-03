@@ -95,6 +95,63 @@ Figma file with the connector, see `docs/FIGMA-WORKFLOW.md`.
   `color/-badge/red/background` → `tokens/component/badge.json`.
   Everything else under `color/` is semantic.
 
+## Adding or changing a component
+
+Follow these steps in order. A step marked **(not built yet)** names a check or
+tool that does not exist yet: skip it, and say in your report that you skipped
+it. Remove the marker in the same commit that builds the check.
+
+1. **Sync with GitHub** (see "Before starting any work").
+2. **Get the Figma component-set node links** and read the component's
+   measurements and variables. See `docs/FIGMA-WORKFLOW.md`.
+3. **Match Figma.** Rebuild the component to match without asking. Any token
+   change needs a full diff and Emily's approval first (see "Working from
+   Figma").
+4. **Plan before writing CSS.** List the compositions and utilities the
+   component will use. The block declares only what none of them provide. If
+   you hand-roll layout a composition already offers, say why in a comment.
+5. **Write the block, token file and story.** The story is a usage test, not a
+   showcase: make content editable, and include long text and every optional
+   part.
+6. **Verify.** All of these must pass:
+   - `npm run check-types`, `npm run lint`, `npm run format:check`,
+     `npm run test` and `npm run check:configuration`;
+   - `loupe check --changed`, with no new findings;
+   - the shared agent hook, which runs the fast checks before an agent can
+     finish its turn **(not built yet)**;
+   - `npm run check:package`, which confirms the built package contains every
+     file `package.json` promises **(not built yet)**;
+   - the component rendering correctly in the test app (`test/consumer/`),
+     installed from the packed package **(not built yet)**;
+   - the headless browser tests: computed styles, unresolved custom properties
+     and an accessibility scan **(not built yet)**;
+   - a visual match with Figma in light and dark mode;
+   - measured contrast, with any failures reported.
+7. **Run `/simplify` or `/code-review`** on the change, and act on the
+   findings.
+8. **Set the component's status to Needs review,** never Done. Only a person
+   sets Done. **(not built yet: the status file does not exist.)**
+9. **Commit.** Open a pull request instead of pushing straight to the branch
+   **(not decided yet: see the open question in `docs/PROJECT-DIRECTION.md`)**.
+
+CI will run all of step 6 on every push **(not built yet)**.
+
+## Suppressing a lint or Loupe finding
+
+Fix the code. Suppress a finding only when the code is deliberately unusual and
+the rule cannot know that.
+
+1. Suppress one rule on one line. Never disable a rule for a whole file, and
+   never disable all rules.
+2. Name the rule, and give the reason after `--`:
+   `// eslint-disable-next-line <rule> -- <why this code is correct>`.
+   Loupe uses the same shape: `vip-allow <rule> -- <reason>`.
+3. Say where the behaviour is tested, if it is.
+4. Never change the lint config to silence a warning.
+
+Lint will reject a suppression with no reason, or one that disables every rule
+**(not built yet)**.
+
 ## Key Conventions
 
 ### CUBE CSS methodology
