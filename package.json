@@ -42,7 +42,8 @@
 		"format:check": "prettier --check .",
 		"check-types": "tsc --noEmit && tsc -p test/types/tsconfig.json",
 		"check:configuration": "node style-dictionary.config.js --check-configuration",
-		"check:package": "node scripts/check-package.mjs"
+		"check:package": "node scripts/check-package.mjs",
+		"test:consumer": "node scripts/test-consumer.mjs"
 	},
 	"peerDependencies": {
 		"react": "^18.0.0",

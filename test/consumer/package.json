@@ -1,0 +1,6 @@
+{
+	"name": "vip-design-system-consumer-test",
+	"private": true,
+	"description": "A minimal product that uses the packed design system. Run it with `npm run test:consumer` from the repository root.",
+	"type": "module"
+}

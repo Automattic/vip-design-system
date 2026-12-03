@@ -12,6 +12,19 @@
 			"runtimeExecutable": "node",
 			"runtimeArgs": ["scripts/preview-server.mjs"],
 			"port": 8420
+		},
+		{
+			"name": "consumer",
+			"runtimeExecutable": "npx",
+			"runtimeArgs": [
+				"vite",
+				"--config",
+				"test/consumer/vite.config.ts",
+				"--port",
+				"5180",
+				"--strictPort"
+			],
+			"port": 5180
 		}
 	]
 }

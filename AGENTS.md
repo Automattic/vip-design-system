@@ -52,19 +52,20 @@ dist/                  # Compiled output (generated — do not edit)
 
 ## Commands
 
-| Command                    | Purpose                                                    |
-| -------------------------- | ---------------------------------------------------------- |
-| `npm run build`            | Build tokens, the library, the icon sprite and `vars.css`  |
-| `npm run build:tokens`     | Run Style Dictionary to generate CSS from tokens           |
-| `npm run build:tokens-css` | Build `dist/tokens/vars.css` (runs inside `build`)         |
-| `npm run dev`              | Start Storybook dev server (port 6006)                     |
-| `npm run test`             | Run Vitest unit tests                                      |
-| `npm run lint`             | Run ESLint                                                 |
-| `npm run lint:fix`         | Auto-fix ESLint issues                                     |
-| `npm run format`           | Auto-format with Prettier                                  |
-| `npm run format:check`     | Check Prettier formatting                                  |
-| `npm run check-types`      | TypeScript type checking                                   |
-| `npm run check:package`    | After a build, check the package ships every promised file |
+| Command                    | Purpose                                                           |
+| -------------------------- | ----------------------------------------------------------------- |
+| `npm run build`            | Build tokens, the library, the icon sprite and `vars.css`         |
+| `npm run build:tokens`     | Run Style Dictionary to generate CSS from tokens                  |
+| `npm run build:tokens-css` | Build `dist/tokens/vars.css` (runs inside `build`)                |
+| `npm run dev`              | Start Storybook dev server (port 6006)                            |
+| `npm run test`             | Run Vitest unit tests                                             |
+| `npm run lint`             | Run ESLint                                                        |
+| `npm run lint:fix`         | Auto-fix ESLint issues                                            |
+| `npm run format`           | Auto-format with Prettier                                         |
+| `npm run format:check`     | Check Prettier formatting                                         |
+| `npm run check-types`      | TypeScript type checking                                          |
+| `npm run check:package`    | After a build, check the package ships every promised file        |
+| `npm run test:consumer`    | After a build, install the package into the test app and build it |
 
 ## Before starting any work
 
@@ -123,8 +124,11 @@ it. Remove the marker in the same commit that builds the check.
      finish its turn **(not built yet)**;
    - `npm run build`, then `npm run check:package`, which confirms the built
      package contains every file `package.json` promises;
-   - the component rendering correctly in the test app (`test/consumer/`),
-     installed from the packed package **(not built yet)**;
+   - `npm run test:consumer`, which installs the packed package into the test
+     app in `test/consumer/` and type-checks and builds it. Add the component
+     to `test/consumer/src/html-fixtures.ts`, and to `react-fixtures.tsx` if it
+     has a React wrapper. To look at the result, run
+     `npm run test:consumer -- --serve`;
    - the headless browser tests: computed styles, unresolved custom properties
      and an accessibility scan **(not built yet)**;
    - a visual match with Figma in light and dark mode;
