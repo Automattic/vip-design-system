@@ -26,7 +26,12 @@ export const WithText: Story = {
 		</span>
 	),
 };
-/** The sprite is built from the repository’s icons. Applications supply its deployed URL. */
+/**
+ * The sprite is built from the repository’s icons and ships as
+ * `@automattic/vip-design-system/sprite.svg`. Applications serve it and point
+ * `<use href>` at its URL, for example with a bundler’s URL import:
+ * `import spriteUrl from '@automattic/vip-design-system/sprite.svg?url'`.
+ */
 export const Sprite: Story = {
 	render: () => (
 		<span className="with-icon">

@@ -14,7 +14,8 @@
 			"require": "./dist/index.cjs"
 		},
 		"./css": "./dist/css/index.css",
-		"./tokens": "./dist/tokens/vars.css"
+		"./tokens": "./dist/tokens/vars.css",
+		"./sprite.svg": "./dist/sprite.svg"
 	},
 	"files": [
 		"dist"
