@@ -137,7 +137,9 @@ test('Length, ratio, alignment and font-relative presets reach layout properties
 	expect(style('cover').padding, '0px');
 	expect(style('wrapper').maxInlineSize, '480px');
 	expect(style('wrapper').paddingInlineStart, '8px');
-	expect(style('cluster').justifyContent, 'flex-end');
+	// Chrome 159 reports `flex-end` as `flow-end`; earlier versions keep `flex-end`.
+	// Both are the same layout.
+	expect(style('cluster').justifyContent.replace('flow-end', 'flex-end'), 'flex-end');
 	expect(style('cluster').alignItems, 'baseline');
 	expect(style('icon').gap, style('icon').fontSize);
 });
