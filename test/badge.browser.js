@@ -1,4 +1,4 @@
-// Baseline measured independently from upstream 09c404a0, before reconciliation.
+// Baseline measured from upstream 09c404a0; dark backgrounds since updated to Figma (see "source" in the baseline).
 const baseline = await fetch('./badge-baseline.json').then((response) => response.json());
 const fixture = document.querySelector('#fixture');
 const results = [];

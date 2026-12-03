@@ -1,5 +1,5 @@
 {
-	"source": "Upstream 09c404a0; measured in Chromium from its generated and authored CSS.",
+	"source": "Upstream 09c404a0, measured in Chromium. Dark backgrounds updated 2026-12-03 to the Figma Badge (node 13776:458), which fills them with each support colour's background since commit baeb3f58.",
 	"light": {
 		"gray": {
 			"background": "rgb(235, 233, 232)",
@@ -34,32 +34,32 @@
 	},
 	"dark": {
 		"gray": {
-			"background": "rgba(0, 0, 0, 0)",
+			"background": "rgb(44, 42, 41)",
 			"color": "rgb(155, 151, 150)",
 			"border": "rgb(155, 151, 150)"
 		},
 		"blue": {
-			"background": "rgba(0, 0, 0, 0)",
+			"background": "rgb(0, 28, 42)",
 			"color": "rgb(84, 192, 205)",
 			"border": "rgb(84, 192, 205)"
 		},
 		"green": {
-			"background": "rgba(0, 0, 0, 0)",
+			"background": "rgb(1, 27, 0)",
 			"color": "rgb(77, 198, 121)",
 			"border": "rgb(77, 198, 121)"
 		},
 		"red": {
-			"background": "rgba(0, 0, 0, 0)",
+			"background": "rgb(56, 0, 1)",
 			"color": "rgb(255, 95, 77)",
 			"border": "rgb(255, 95, 77)"
 		},
 		"gold": {
-			"background": "rgba(0, 0, 0, 0)",
+			"background": "rgb(45, 24, 3)",
 			"color": "rgb(218, 154, 69)",
 			"border": "rgb(218, 154, 69)"
 		},
 		"yellow": {
-			"background": "rgba(0, 0, 0, 0)",
+			"background": "rgb(59, 18, 0)",
 			"color": "rgb(255, 184, 74)",
 			"border": "rgb(255, 184, 74)"
 		}
