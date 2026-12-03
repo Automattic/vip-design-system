@@ -66,6 +66,7 @@ dist/                  # Compiled output (generated — do not edit)
 | `npm run check-types`      | TypeScript type checking                                          |
 | `npm run check:package`    | After a build, check the package ships every promised file        |
 | `npm run test:consumer`    | After a build, install the package into the test app and build it |
+| `npm run test:browser`     | After `test:consumer`, run the browser tests in headless Chromium |
 
 ## Before starting any work
 
@@ -129,8 +130,12 @@ it. Remove the marker in the same commit that builds the check.
      to `test/consumer/src/html-fixtures.ts`, and to `react-fixtures.tsx` if it
      has a React wrapper. To look at the result, run
      `npm run test:consumer -- --serve`;
-   - the headless browser tests: computed styles, unresolved custom properties
-     and an accessibility scan **(not built yet)**;
+   - `npm run test:browser`, which runs the browser tests in headless
+     Chromium: the Badge and CSS-configuration tests, and the test app in light
+     and dark mode, checking unresolved custom properties, accessibility and
+     computed styles against `test/consumer/baseline.json`. After an intended
+     visual change, re-record with `npm run test:browser -- --update` and
+     review the baseline diff;
    - a visual match with Figma in light and dark mode;
    - measured contrast, with any failures reported.
 7. **Run `/simplify` or `/code-review`** on the change, and act on the

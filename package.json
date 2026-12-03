@@ -43,7 +43,8 @@
 		"check-types": "tsc --noEmit && tsc -p test/types/tsconfig.json",
 		"check:configuration": "node style-dictionary.config.js --check-configuration",
 		"check:package": "node scripts/check-package.mjs",
-		"test:consumer": "node scripts/test-consumer.mjs"
+		"test:consumer": "node scripts/test-consumer.mjs",
+		"test:browser": "node scripts/test-browser.mjs"
 	},
 	"peerDependencies": {
 		"react": "^18.0.0",
@@ -72,6 +73,7 @@
 		"jest-axe": "^9.0.0",
 		"jsdom": "^26.1.0",
 		"lefthook": "^1.11.13",
+		"playwright": "^1.65.1",
 		"postcss": "^8.5.33",
 		"postcss-import": "^17.0.1",
 		"prettier": "^3.5.3",

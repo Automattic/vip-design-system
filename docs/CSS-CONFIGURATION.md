@@ -366,6 +366,10 @@ static Storybook is hosted under a subdirectory.
 
 ## Browser regression checks
 
+`npm run test:browser` runs both pages below in headless Chromium and reports
+their results, along with checks on the test app (see `scripts/test-browser.mjs`).
+To open a page yourself instead:
+
 Serve the repository root (for example, `python3 -m http.server 8088`) and open
 `http://localhost:8088/test/css-configuration.html` in a browser. The page reports
 pass/fail results for nesting, utility precedence, custom variable overrides,

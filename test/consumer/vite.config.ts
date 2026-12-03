@@ -5,6 +5,9 @@ import { defineConfig } from 'vite';
 // repository's vite.config.ts, which builds the library itself.
 export default defineConfig({
 	root: import.meta.dirname,
+	// Relative asset paths, so the built app also works when served from a
+	// subfolder, as scripts/test-browser.mjs does.
+	base: './',
 	plugins: [react()],
 	build: { outDir: 'dist', emptyOutDir: true },
 });
