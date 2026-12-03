@@ -62,7 +62,7 @@ The order of work is in `docs/PROJECT-DIRECTION.md`. This list is the detail it 
 
 **F. Infrastructure**
 
-18. `npm run build` deletes `dist/sprite.svg`, and Storybook icons 404 until `npm run build:icons` runs again.
+18. ~~`npm run build` deletes `dist/sprite.svg`, and Storybook icons 404 until `npm run build:icons` runs again.~~ Fixed 2026-12-03: the sprite is now built after Vite, so it survives the build and ships in the package.
 19. `npm run build:tokens` writes generated files unformatted, which dirties the tree and blocks the pre-commit hook.
 
 **Still deferred from earlier:** Select's custom dropdown, Checkbox-list, Radio-list.
