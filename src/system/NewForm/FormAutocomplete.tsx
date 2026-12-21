@@ -87,8 +87,8 @@ export interface FormAutocompleteProps {
 	 */
 	loadingMessage?: () => string;
 	/**
-	 * Minimum query length before the source callback fires. Shorter queries show no menu, and
-	 * screen readers hear how many characters to type.
+	 * Minimum query length before the source callback fires, or before `options` are suggested.
+	 * Shorter queries show no menu, and screen readers hear how many characters to type.
 	 * @default 0
 	 */
 	minLength?: number;
@@ -117,8 +117,9 @@ export interface FormAutocompleteProps {
 	/**
 	 * Custom source function for fetching results. The field shows `loadingMessage` until
 	 * `populateResults` is called or, for a source that returns a promise, until the promise
-	 * settles. Results for a query that is no longer current are ignored. Typed as returning
-	 * `unknown` so both a plain callback and an async function are accepted.
+	 * settles. A source that throws or rejects also ends the search; the error is not caught.
+	 * Results for a query that is no longer current are ignored. Typed as returning `unknown` so
+	 * both a plain callback and an async function are accepted.
 	 */
 	source?: ( query: string, populateResults: ( results: string[] ) => void ) => unknown;
 	/** The current value. */
@@ -254,9 +255,6 @@ const FormAutocomplete = ( {
 }: FormAutocompleteProps ) => {
 	const inputId = id ?? forLabel;
 	const [ isDirty, setIsDirty ] = useState( false );
-	const [ sourceDebounceTimeout, setSourceDebounceTimeout ] = useState< ReturnType<
-		typeof setTimeout
-	> | null >( null );
 	const [ selectedValue, setSelectedValue ] = useState( value || '' );
 	const [ inputQuery, setInputQuery ] = useState( value );
 	const debounceTimeout = React.useRef< ReturnType< typeof setTimeout > | null >( null );
@@ -265,6 +263,11 @@ const FormAutocomplete = ( {
 	const [ isSearching, setIsSearching ] = useState( false );
 	// Identifies the latest `source` search, so an older one cannot end it or overwrite its results.
 	const searchId = React.useRef( 0 );
+	// The debounce timer of the pending `source` search.
+	const sourceTimer = React.useRef< ReturnType< typeof setTimeout > | null >( null );
+	// The input's text, updated before the vendor handles an edit. The vendor's `state.query`
+	// still holds the previous query while a synchronous `source` runs.
+	const liveQuery = React.useRef( value ?? '' );
 	const wrapperRef = React.useRef< HTMLDivElement >( null );
 	const fallbackRef = React.useRef< AutocompleteInstance >( null );
 	const acRef = (
@@ -376,11 +379,40 @@ const FormAutocomplete = ( {
 		[ onInputChange, debounce, minLength ]
 	);
 
+	// Without `showAllValues` the vendor doesn't call `source` once the input is cleared or
+	// shortened below `minLength`, so the pending search is cancelled here. Only refs change
+	// right away: state set from this listener would re-render before the vendor's handler runs
+	// (see `handleInputChange`), so the loading state ends a task later.
+	const hasSource = Boolean( source );
+	const cancelShortSearch = useCallback(
+		( query: string ) => {
+			if ( ! hasSource || showAllValues || query.length >= Math.max( minLength, 1 ) ) {
+				return;
+			}
+			if ( sourceTimer.current ) {
+				clearTimeout( sourceTimer.current );
+				sourceTimer.current = null;
+			}
+			const cancelled = ++searchId.current;
+			setTimeout( () => {
+				if ( searchId.current === cancelled ) {
+					setIsSearching( false );
+				}
+			}, 0 );
+		},
+		[ hasSource, minLength, showAllValues ]
+	);
+
 	useEffect(
 		() => () => {
 			if ( debounceTimeout.current ) {
 				clearTimeout( debounceTimeout.current );
 			}
+			if ( sourceTimer.current ) {
+				clearTimeout( sourceTimer.current );
+			}
+			// Ignores the results of a search still running on unmount.
+			searchId.current++;
 		},
 		[]
 	);
@@ -401,34 +433,44 @@ const FormAutocomplete = ( {
 		// user function to fetch the results has the precedence
 		if ( source ) {
 			const thisSearch = ++searchId.current;
-			// Ends this search if it is still the latest, and shows its results unless the query has
-			// since been cleared or shortened below `minLength` (without `showAllValues` the vendor
-			// does not call `source` for those, so they never start a newer search).
+			// Ends this search if it is still the latest, and shows its results unless the input has
+			// since been cleared or shortened below `minLength`.
 			const endSearch = ( results?: string[] ) => {
 				if ( thisSearch !== searchId.current ) {
 					return;
 				}
 				setIsSearching( false );
-				const currentQuery: string = acRef.current?.state.query ?? '';
-				if ( results && ( showAllValues || currentQuery.length >= Math.max( minLength, 1 ) ) ) {
+				if (
+					results &&
+					( showAllValues || liveQuery.current.length >= Math.max( minLength, 1 ) )
+				) {
 					populateResults( results );
 				}
 			};
-			// A source that returns a promise ends its search when the promise settles, so an
-			// early return or a failed request doesn't leave the field loading.
+			// Ends the search when the source throws or its promise settles, so an early return or a
+			// failed request doesn't leave the field loading. Errors still reach the caller.
 			const runSource = () => {
-				const result = source( query, endSearch );
+				let result: unknown;
+				try {
+					result = source( query, endSearch );
+				} catch ( error ) {
+					endSearch();
+					throw error;
+				}
 				if ( result instanceof Promise ) {
 					void result.finally( () => endSearch() );
 				}
 			};
 
-			if ( sourceDebounceTimeout ) {
-				clearTimeout( sourceDebounceTimeout );
-				setSourceDebounceTimeout( null );
+			if ( sourceTimer.current ) {
+				clearTimeout( sourceTimer.current );
+				sourceTimer.current = null;
 			}
-			if ( debounce && query.length && query.length < minLength ) {
+			// Only reached with `showAllValues`: otherwise the vendor doesn't call `source` below
+			// `minLength`. Clearing the options closes the menu; the vendor shows no row here.
+			if ( query.length && query.length < minLength ) {
 				setIsSearching( false );
+				populateResults( [] );
 				return;
 			}
 
@@ -443,12 +485,10 @@ const FormAutocomplete = ( {
 				runSource();
 				return;
 			}
-			setSourceDebounceTimeout(
-				setTimeout( () => {
-					runSource();
-					setSourceDebounceTimeout( null );
-				}, debounce )
-			);
+			sourceTimer.current = setTimeout( () => {
+				sourceTimer.current = null;
+				runSource();
+			}, debounce );
 		} else {
 			suggest( query, populateResults );
 		}
@@ -489,12 +529,16 @@ const FormAutocomplete = ( {
 			return;
 		}
 
-		const onInput = () => handleInputChange( input.value );
+		const onInput = () => {
+			liveQuery.current = input.value;
+			cancelShortSearch( input.value );
+			handleInputChange( input.value );
+		};
 
 		input.addEventListener( 'input', onInput );
 
 		return () => input.removeEventListener( 'input', onInput );
-	}, [ handleInputChange ] );
+	}, [ cancelShortSearch, handleInputChange ] );
 
 	useEffect( () => {
 		const input = global.document.getElementById( inputId );

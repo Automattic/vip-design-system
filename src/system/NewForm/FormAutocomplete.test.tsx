@@ -272,9 +272,13 @@ describe( '<FormAutocomplete />', () => {
 						searches.push( { query, populate } );
 					} )
 			);
-			const user = userEvent.setup( { advanceTimers: jest.advanceTimersByTime } );
+			// Timers user-event runs between its own events are wrapped in `act`, so state they set
+			// renders before the next assertion.
+			const user = userEvent.setup( {
+				advanceTimers: ms => act( () => jest.advanceTimersByTime( ms ) ),
+			} );
 
-			render(
+			const { unmount } = render(
 				<FormAutocomplete
 					label={ defaultProps.label }
 					forLabel="dessert"
@@ -286,7 +290,7 @@ describe( '<FormAutocomplete />', () => {
 			const input = screen.getByLabelText( defaultProps.label );
 			await user.click( input );
 
-			return { input, searches, source, user };
+			return { input, searches, source, unmount, user };
 		};
 
 		// Lets promises returned by a source settle.
@@ -362,6 +366,54 @@ describe( '<FormAutocomplete />', () => {
 			expect( screen.queryByRole( 'option', { name: 'Cherry' } ) ).not.toBeInTheDocument();
 		} );
 
+		// The vendor updates its query with `setState`, so it is not current yet while a
+		// synchronous source runs.
+		it.each( [
+			[ 'on the first character', 0, 'C' ],
+			[ 'at minLength', 3, 'Cho' ],
+		] )( 'shows the results of a synchronous source %s', async ( _case, minLength, text ) => {
+			const { input, user } = await setup( { minLength }, ( _query, populate ) =>
+				populate( [ 'Chocolate' ] )
+			);
+
+			await user.type( input, text );
+
+			expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toBeInTheDocument();
+			expect( spinner() ).not.toBeInTheDocument();
+		} );
+
+		it( 'stops loading when the source throws', async () => {
+			const { input, user } = await setup( { debounce: 300 }, () => {
+				throw new Error( 'Search failed' );
+			} );
+
+			await user.type( input, 'Cho' );
+
+			// Caught inside `act`, which drops queued updates when its callback throws.
+			let error: unknown;
+			act( () => {
+				try {
+					jest.advanceTimersByTime( 300 );
+				} catch ( thrown ) {
+					error = thrown;
+				}
+			} );
+
+			expect( error ).toEqual( new Error( 'Search failed' ) );
+			expect( spinner() ).not.toBeInTheDocument();
+			expect( screen.queryByText( 'Loading…' ) ).not.toBeInTheDocument();
+		} );
+
+		it( 'does not search after unmounting during the debounce', async () => {
+			const { input, source, unmount, user } = await setup( { debounce: 300 } );
+
+			await user.type( input, 'Cho' );
+			unmount();
+			act( () => jest.advanceTimersByTime( 300 ) );
+
+			expect( source ).not.toHaveBeenCalled();
+		} );
+
 		it( 'keeps loading when an older async search settles first', async () => {
 			const pending: { query: string; populate: Populate; settle: () => void }[] = [];
 			const { input, user } = await setup(
@@ -430,20 +482,50 @@ describe( '<FormAutocomplete />', () => {
 
 		// With `showAllValues` the vendor calls `source` for every query, so short ones are
 		// skipped here instead.
-		it( 'stops the spinner below minLength with showAllValues and a debounce', async () => {
-			const { input, searches, user } = await setup( {
-				debounce: 300,
-				minLength: 3,
-				showAllValues: true,
-			} );
+		it.each( [
+			[ 'without a debounce', 0 ],
+			[ 'with a debounce', 300 ],
+		] )(
+			'skips queries below minLength and clears the previous results with showAllValues %s',
+			async ( _case, debounce ) => {
+				const { input, searches, user } = await setup( {
+					debounce,
+					minLength: 3,
+					showAllValues: true,
+				} );
+
+				await user.type( input, 'Cho' );
+				act( () => jest.advanceTimersByTime( debounce ) );
+				act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate' ] ) );
+				expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toBeInTheDocument();
+
+				// `keyboard`, not `type`: clicking the input would start a new search for 'Cho' first.
+				await user.keyboard( '{Backspace}' );
+				act( () => jest.advanceTimersByTime( debounce ) );
+
+				const queries = searches.map( search => search.query );
+				expect( queries.filter( query => query && query.length < 3 ) ).toEqual( [] );
+				expect( screen.queryByRole( 'option' ) ).not.toBeInTheDocument();
+				// The vendor shows no row below minLength, so the spinner is the only loading sign.
+				expect( spinner() ).not.toBeInTheDocument();
+			}
+		);
+
+		it.each( [
+			[ 'cleared', 0, ( user: UserEvent, input: HTMLElement ) => user.clear( input ) ],
+			[
+				'shortened below minLength',
+				3,
+				( user: UserEvent, input: HTMLElement ) => user.type( input, '{Backspace}' ),
+			],
+		] )( 'cancels a debounced search when the input is %s', async ( _case, minLength, edit ) => {
+			const { input, searches, user } = await setup( { debounce: 300, minLength } );
 
 			await user.type( input, 'Cho' );
-			act( () => jest.advanceTimersByTime( 300 ) );
-			await user.type( input, '{Backspace}' );
+			await edit( user, input );
 			act( () => jest.advanceTimersByTime( 300 ) );
 
-			expect( searches.map( search => search.query ) ).not.toContain( 'Ch' );
-			// The vendor shows no row below minLength, so the spinner is the only loading sign.
+			expect( searches ).toEqual( [] );
 			expect( spinner() ).not.toBeInTheDocument();
 		} );
 
@@ -452,6 +534,10 @@ describe( '<FormAutocomplete />', () => {
 
 			await user.type( input, 'Cho' );
 			await user.clear( input );
+			act( () => jest.advanceTimersByTime( 0 ) );
+
+			expect( spinner() ).not.toBeInTheDocument();
+
 			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate' ] ) );
 
 			expect( screen.queryByRole( 'option' ) ).not.toBeInTheDocument();
