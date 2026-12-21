@@ -81,7 +81,14 @@ export interface FormAutocompleteProps {
 	/** Whether the field is in a loading state. */
 	loading?: boolean;
 	/**
-	 * Minimum query length before the source callback fires.
+	 * Returns the message shown in place of `noOptionsMessage` while `loading` is true or a
+	 * `source` search is pending.
+	 * @default () => 'Loading…'
+	 */
+	loadingMessage?: () => string;
+	/**
+	 * Minimum query length before the source callback fires. Shorter queries show no menu, and
+	 * screen readers hear how many characters to type.
 	 * @default 0
 	 */
 	minLength?: number;
@@ -107,8 +114,13 @@ export interface FormAutocompleteProps {
 	 * @default false
 	 */
 	resetOnBlur?: boolean;
-	/** Custom source function for fetching results. */
-	source?: ( query: string, populateResults: ( results: string[] ) => void ) => void;
+	/**
+	 * Custom source function for fetching results. The field shows `loadingMessage` until
+	 * `populateResults` is called or, for a source that returns a promise, until the promise
+	 * settles. Results for a query that is no longer current are ignored. Typed as returning
+	 * `unknown` so both a plain callback and an async function are accepted.
+	 */
+	source?: ( query: string, populateResults: ( results: string[] ) => void ) => unknown;
 	/** The current value. */
 	value?: string;
 	/**
@@ -224,6 +236,7 @@ const FormAutocomplete = ( {
 	isInline,
 	label,
 	loading,
+	loadingMessage = () => 'Loading…',
 	minLength = 0,
 	noOptionsMessage = () => 'No results found. Type to search.',
 	onChange = noop,
@@ -247,6 +260,11 @@ const FormAutocomplete = ( {
 	const [ selectedValue, setSelectedValue ] = useState( value || '' );
 	const [ inputQuery, setInputQuery ] = useState( value );
 	const debounceTimeout = React.useRef< ReturnType< typeof setTimeout > | null >( null );
+	// Whether a `source` search is waiting on its debounce or its results. The vendor
+	// autocomplete shows `tNoResults` whenever it holds no options, searching or not.
+	const [ isSearching, setIsSearching ] = useState( false );
+	// Identifies the latest `source` search, so an older one cannot end it or overwrite its results.
+	const searchId = React.useRef( 0 );
 	const wrapperRef = React.useRef< HTMLDivElement >( null );
 	const fallbackRef = React.useRef< AutocompleteInstance >( null );
 	const acRef = (
@@ -382,23 +400,55 @@ const FormAutocomplete = ( {
 		setInputQuery( query );
 		// user function to fetch the results has the precedence
 		if ( source ) {
-			if ( ! debounce ) {
-				source( query, populateResults as ( results: string[] ) => void );
-				return;
-			}
+			const thisSearch = ++searchId.current;
+			// Ends this search if it is still the latest, and shows its results unless the query has
+			// since been cleared or shortened below `minLength` (without `showAllValues` the vendor
+			// does not call `source` for those, so they never start a newer search).
+			const endSearch = ( results?: string[] ) => {
+				if ( thisSearch !== searchId.current ) {
+					return;
+				}
+				setIsSearching( false );
+				const currentQuery: string = acRef.current?.state.query ?? '';
+				if ( results && ( showAllValues || currentQuery.length >= Math.max( minLength, 1 ) ) ) {
+					populateResults( results );
+				}
+			};
+			// A source that returns a promise ends its search when the promise settles, so an
+			// early return or a failed request doesn't leave the field loading.
+			const runSource = () => {
+				const result = source( query, endSearch );
+				if ( result instanceof Promise ) {
+					void result.finally( () => endSearch() );
+				}
+			};
+
 			if ( sourceDebounceTimeout ) {
 				clearTimeout( sourceDebounceTimeout );
 				setSourceDebounceTimeout( null );
 			}
-
-			if ( ! query.length || query.length >= minLength ) {
-				setSourceDebounceTimeout(
-					setTimeout( () => {
-						source( query, populateResults as ( results: string[] ) => void );
-						setSourceDebounceTimeout( null );
-					}, debounce )
-				);
+			if ( debounce && query.length && query.length < minLength ) {
+				setIsSearching( false );
+				return;
 			}
+
+			setIsSearching( true );
+			// Replaces the previous query's results with the loading message, so they are neither
+			// shown nor picked as this query's. Skipped for the empty query: `showAllValues` opens
+			// the menu with it and a callback that focuses the first option, which must exist.
+			if ( query.length ) {
+				populateResults( [] );
+			}
+			if ( ! debounce ) {
+				runSource();
+				return;
+			}
+			setSourceDebounceTimeout(
+				setTimeout( () => {
+					runSource();
+					setSourceDebounceTimeout( null );
+				}, debounce )
+			);
 		} else {
 			suggest( query, populateResults );
 		}
@@ -503,6 +553,8 @@ const FormAutocomplete = ( {
 
 		return () => input.removeEventListener( 'blur', onBlur );
 	}, [ inputId, resetInputState ] );
+
+	const isLoading = loading || isSearching;
 	return (
 		<div
 			ref={ wrapperRef }
@@ -526,20 +578,23 @@ const FormAutocomplete = ( {
 						id={ inputId }
 						name={ name }
 						aria-describedby={ ariaDescribedBy }
-						aria-busy={ loading }
+						aria-busy={ isLoading }
 						showAllValues={ showAllValues }
 						ref={ acRef }
 						source={ handleSource }
 						defaultValue={ value }
 						displayMenu={ displayMenu }
+						minLength={ minLength }
 						onConfirm={ onValueChange }
-						tNoResults={ noOptionsMessage }
+						tNoResults={ isLoading ? loadingMessage : noOptionsMessage }
+						// The screen reader status otherwise announces "No search results" mid-search.
+						tStatusNoResults={ isLoading ? loadingMessage : undefined }
 						required={ required }
 						dropdownArrow={ showAllValues ? dropdownArrow : () => '' }
 						{ ...props }
 					/>
 
-					{ loading && <FormSelectLoading sx={ { right: showAllValues ? 7 : 3 } } /> }
+					{ isLoading && <FormSelectLoading sx={ { right: showAllValues ? 7 : 3 } } /> }
 				</FormSelectContent>
 			</div>
 
