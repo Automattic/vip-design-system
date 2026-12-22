@@ -281,6 +281,12 @@ const FormAutocomplete = ( {
 		ref && typeof ref !== 'function' ? ref : fallbackRef
 	) as React.MutableRefObject< AutocompleteInstance >;
 
+	// Whether the loading row is showing for the typed text. Clearing the previous results closes
+	// the vendor's menu, so the vendor handles keys as if nothing were open. Escape dismisses the
+	// row: it sets the vendor's `focused` to null, although the input keeps the focus.
+	const showsPendingSearch = () =>
+		isSearching && Boolean( inputText() ) && acRef.current?.state?.focused !== null;
+
 	const SelectLabel = () => (
 		<Label required={ required } htmlFor={ inputId }>
 			{ label }
@@ -437,10 +443,9 @@ const FormAutocomplete = ( {
 	// internal function to save the inputQuery
 	const handleSource = ( query: string, populateResults: ( results: unknown[] ) => void ) => {
 		// With `showAllValues`, ArrowDown on a closed menu asks for every option with an empty
-		// query, whatever the input holds. Clearing the previous results closes the menu, so while
-		// a search for the typed text is pending, that request is ignored: the typed search opens
-		// the menu with its own results.
-		if ( ! query && isSearching && inputText() ) {
+		// query, whatever the input holds. While a search for the typed text is pending, that
+		// request is ignored: the typed search opens the menu with its own results.
+		if ( ! query && showsPendingSearch() ) {
 			return;
 		}
 		setInputQuery( query );
@@ -621,11 +626,20 @@ const FormAutocomplete = ( {
 		return () => input.removeEventListener( 'blur', onBlur );
 	}, [ inputId, resetInputState ] );
 
+	// The vendor only keeps Enter from submitting the form while its own menu is open.
+	const handleKeyDown = ( event: React.KeyboardEvent ) => {
+		if ( event.key === 'Enter' && showsPendingSearch() ) {
+			event.preventDefault();
+		}
+	};
+
 	const isLoading = loading || isSearching;
 	return (
+		// eslint-disable-next-line jsx-a11y/no-static-element-interactions -- only handles keys bubbling up from the input inside; the wrapper is not a control
 		<div
 			ref={ wrapperRef }
 			className={ classNames( 'vip-form-autocomplete-component', className ) }
+			onKeyDown={ handleKeyDown }
 		>
 			{ label && ! isInline && <SelectLabel /> }
 

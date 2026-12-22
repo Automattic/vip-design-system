@@ -278,19 +278,24 @@ describe( '<FormAutocomplete />', () => {
 				advanceTimers: ms => act( () => jest.advanceTimersByTime( ms ) ),
 			} );
 
+			const onSubmit = jest.fn( ( event: React.FormEvent ) => event.preventDefault() );
+
 			const { unmount } = render(
-				<FormAutocomplete
-					label={ defaultProps.label }
-					forLabel="dessert"
-					source={ source }
-					{ ...props }
-				/>
+				<form onSubmit={ onSubmit }>
+					<FormAutocomplete
+						label={ defaultProps.label }
+						forLabel="dessert"
+						source={ source }
+						{ ...props }
+					/>
+					<button type="submit">Save</button>
+				</form>
 			);
 
 			const input = screen.getByLabelText( defaultProps.label );
 			await user.click( input );
 
-			return { input, searches, source, unmount, user };
+			return { input, onSubmit, searches, source, unmount, user };
 		};
 
 		// Lets promises returned by a source settle.
@@ -622,6 +627,70 @@ describe( '<FormAutocomplete />', () => {
 			expect( searches.map( search => search.query ) ).toEqual( [ '', 'Cho' ] );
 			expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toBeInTheDocument();
 			expect( screen.queryByRole( 'option', { name: 'Vanilla' } ) ).not.toBeInTheDocument();
+		} );
+
+		it( 'reopens every option when ArrowDown follows Escape during a pending typed search', async () => {
+			const { input, searches, user } = await setup( { debounce: 300, showAllValues: true } );
+
+			act( () => jest.advanceTimersByTime( 300 ) );
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate', 'Vanilla' ] ) );
+
+			await user.keyboard( 'Cho' );
+			fireEvent.keyDown( input, { keyCode: 27 } );
+			fireEvent.keyDown( input, { keyCode: 40 } );
+			act( () => jest.advanceTimersByTime( 300 ) );
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate', 'Vanilla' ] ) );
+
+			expect( searches.map( search => search.query ) ).toEqual( [ '', '' ] );
+			expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toHaveFocus();
+			expect( screen.getByRole( 'option', { name: 'Vanilla' } ) ).toBeInTheDocument();
+		} );
+
+		it.each( [
+			[ 'without a debounce', 0 ],
+			[ 'with a debounce', 300 ],
+		] )( 'does not submit the form on Enter during a search %s', async ( _case, debounce ) => {
+			const onChange = jest.fn();
+			const { onSubmit, searches, user } = await setup( { debounce, onChange } );
+
+			await user.keyboard( 'Ch' );
+			act( () => jest.advanceTimersByTime( debounce ) );
+			act( () => searches[ searches.length - 1 ].populate( [ 'Cherry', 'Chocolate' ] ) );
+			await user.keyboard( 'o' );
+			await user.keyboard( '{Enter}' );
+
+			expect( screen.getByText( 'Loading…' ) ).toBeInTheDocument();
+			expect( onSubmit ).not.toHaveBeenCalled();
+			expect( onChange ).not.toHaveBeenCalled();
+		} );
+
+		it( 'submits the form on Enter once the search ends without results', async () => {
+			const { onSubmit, searches, user } = await setup();
+
+			await user.keyboard( 'Cho' );
+			act( () => searches[ searches.length - 1 ].populate( [] ) );
+			await user.keyboard( '{Enter}' );
+
+			expect( onSubmit ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'submits the form on Enter after Escape dismisses a pending search', async () => {
+			const { input, onSubmit, user } = await setup();
+
+			await user.keyboard( 'Cho' );
+			fireEvent.keyDown( input, { keyCode: 27 } );
+			await user.keyboard( '{Enter}' );
+
+			expect( onSubmit ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'submits the form on Enter in an empty field while showAllValues loads', async () => {
+			const { onSubmit, searches, user } = await setup( { showAllValues: true } );
+
+			await user.keyboard( '{Enter}' );
+
+			expect( searches.map( search => search.query ) ).toEqual( [ '' ] );
+			expect( onSubmit ).toHaveBeenCalledTimes( 1 );
 		} );
 
 		it( 'announces the loading message, not "No search results", during a slow search', async () => {
