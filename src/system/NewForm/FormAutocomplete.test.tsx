@@ -382,6 +382,19 @@ describe( '<FormAutocomplete />', () => {
 			expect( spinner() ).not.toBeInTheDocument();
 		} );
 
+		// The vendor polls the input for edits that fire no `input` event, such as those of speech
+		// recognition software.
+		it( 'shows the results of an edit found by polling', async () => {
+			const { input, searches } = await setup();
+
+			( input as HTMLInputElement ).value = 'Cho';
+			act( () => jest.advanceTimersByTime( 100 ) );
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate' ] ) );
+
+			expect( searches.map( search => search.query ) ).toEqual( [ 'Cho' ] );
+			expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toBeInTheDocument();
+		} );
+
 		it( 'stops loading when the source throws', async () => {
 			const { input, user } = await setup( { debounce: 300 }, () => {
 				throw new Error( 'Search failed' );
@@ -438,22 +451,32 @@ describe( '<FormAutocomplete />', () => {
 			expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toBeInTheDocument();
 		} );
 
-		it( 'stops loading when an async source returns without results', async () => {
-			// The shape of a consumer that skips short queries with an early return.
-			const { input, user } = await setup( { debounce: 150 }, ( query, populate ) => {
-				if ( query.length >= 3 ) {
-					populate( [] );
-				}
-				return Promise.resolve();
-			} );
+		// A promise from another realm (an iframe) fails `instanceof Promise`, like a thenable.
+		it.each( [
+			[ 'a promise', () => Promise.resolve() ],
+			[
+				'a promise-like object',
+				() => ( { then: ( resolve: () => void ) => Promise.resolve().then( resolve ) } ),
+			],
+		] )(
+			'stops loading when an async source returns %s without results',
+			async ( _case, settle ) => {
+				// The shape of a consumer that skips short queries with an early return.
+				const { input, user } = await setup( { debounce: 150 }, ( query, populate ) => {
+					if ( query.length >= 3 ) {
+						populate( [] );
+					}
+					return settle();
+				} );
 
-			await user.type( input, 'Ch' );
-			act( () => jest.advanceTimersByTime( 150 ) );
-			await flushPromises();
+				await user.type( input, 'Ch' );
+				act( () => jest.advanceTimersByTime( 150 ) );
+				await flushPromises();
 
-			expect( screen.queryByText( 'Loading…' ) ).not.toBeInTheDocument();
-			expect( screen.getByText( NO_RESULTS ) ).toBeInTheDocument();
-		} );
+				expect( screen.queryByText( 'Loading…' ) ).not.toBeInTheDocument();
+				expect( screen.getByText( NO_RESULTS ) ).toBeInTheDocument();
+			}
+		);
 
 		it.each( [
 			[ 'without a debounce', 0 ],
@@ -565,6 +588,24 @@ describe( '<FormAutocomplete />', () => {
 			expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toHaveFocus();
 		} );
 
+		it( 'keeps a pending typed search when ArrowDown is pressed with showAllValues', async () => {
+			const { input, searches, user } = await setup( { debounce: 300, showAllValues: true } );
+
+			act( () => jest.advanceTimersByTime( 300 ) );
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate', 'Vanilla' ] ) );
+
+			// `keyboard`, not `type`: clicking the input would start a search for the empty query.
+			await user.keyboard( 'Cho' );
+			// Clearing the previous results closed the menu, so ArrowDown asks for every option.
+			fireEvent.keyDown( input, { keyCode: 40 } );
+			act( () => jest.advanceTimersByTime( 300 ) );
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate' ] ) );
+
+			expect( searches.map( search => search.query ) ).toEqual( [ '', 'Cho' ] );
+			expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toBeInTheDocument();
+			expect( screen.queryByRole( 'option', { name: 'Vanilla' } ) ).not.toBeInTheDocument();
+		} );
+
 		it( 'announces the loading message, not "No search results", during a slow search', async () => {
 			const { input, user } = await setup();
 
@@ -578,6 +619,63 @@ describe( '<FormAutocomplete />', () => {
 			expect( announcements ).toContain( 'Loading…' );
 			expect( announcements ).not.toContain( 'No search results' );
 		} );
+
+		it( 'announces the results for the empty query with showAllValues and minLength', async () => {
+			const { searches, user } = await setup( { minLength: 3, showAllValues: true } );
+			const announcements = () =>
+				screen
+					.getAllByRole( 'status', { hidden: true } )
+					.map( status => status.textContent?.trim() );
+
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate' ] ) );
+			act( () => jest.advanceTimersByTime( 1500 ) );
+
+			expect( announcements() ).toContain( '1 result is available.' );
+
+			await user.keyboard( 'Ch' );
+			act( () => jest.advanceTimersByTime( 1500 ) );
+
+			expect( announcements() ).toContain( 'Type in 3 or more characters for results' );
+		} );
+
+		// Blurring with `resetOnBlur` changes `inputQuery` but not the vendor's query.
+		it( 'still asks for minLength characters after focus leaves and returns with showAllValues', async () => {
+			const { input, user } = await setup( {
+				minLength: 3,
+				resetOnBlur: true,
+				showAllValues: true,
+			} );
+			const announcements = () =>
+				screen
+					.getAllByRole( 'status', { hidden: true } )
+					.map( status => status.textContent?.trim() );
+
+			await user.keyboard( 'Va' );
+			await user.tab();
+			// Tab, not a click: clicking would start a search and hide the bug.
+			await user.tab( { shift: true } );
+			act( () => jest.advanceTimersByTime( 1500 ) );
+
+			expect( input ).toHaveValue( 'Va' );
+			expect( screen.queryByText( NO_RESULTS ) ).not.toBeInTheDocument();
+			expect( announcements() ).toContain( 'Type in 3 or more characters for results' );
+		} );
+	} );
+
+	// With `showAllValues` the vendor asks for every query, so `options` are gated here too.
+	it( 'suggests no options below minLength with showAllValues', async () => {
+		const user = userEvent.setup();
+
+		render( <FormAutocomplete { ...defaultProps } minLength={ 3 } showAllValues /> );
+
+		const input = screen.getByLabelText( defaultProps.label );
+		await user.type( input, 'C' );
+
+		expect( screen.queryByRole( 'option' ) ).not.toBeInTheDocument();
+
+		await user.type( input, 'ho' );
+
+		expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toBeInTheDocument();
 	} );
 
 	it( 'shows the loading message instead of the no-options message while loading', async () => {

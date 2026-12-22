@@ -261,14 +261,19 @@ const FormAutocomplete = ( {
 	// Whether a `source` search is waiting on its debounce or its results. The vendor
 	// autocomplete shows `tNoResults` whenever it holds no options, searching or not.
 	const [ isSearching, setIsSearching ] = useState( false );
+	// The last query the vendor asked results for. Unlike `inputQuery`, blur and confirm don't
+	// change it.
+	const [ sourceQuery, setSourceQuery ] = useState( value ?? '' );
 	// Identifies the latest `source` search, so an older one cannot end it or overwrite its results.
 	const searchId = React.useRef( 0 );
 	// The debounce timer of the pending `source` search.
 	const sourceTimer = React.useRef< ReturnType< typeof setTimeout > | null >( null );
-	// The input's text, updated before the vendor handles an edit. The vendor's `state.query`
-	// still holds the previous query while a synchronous `source` runs.
-	const liveQuery = React.useRef( value ?? '' );
 	const wrapperRef = React.useRef< HTMLDivElement >( null );
+	// The input's current text. The vendor's `state.query` still holds the previous query while a
+	// synchronous `source` runs, and its polling for edits that fire no `input` event (from
+	// assistive software) calls `source` without our listener seeing the change.
+	const inputText = () =>
+		wrapperRef.current?.querySelector< HTMLInputElement >( 'input[role="combobox"]' )?.value ?? '';
 	const fallbackRef = React.useRef< AutocompleteInstance >( null );
 	const acRef = (
 		ref && typeof ref !== 'function' ? ref : fallbackRef
@@ -429,7 +434,15 @@ const FormAutocomplete = ( {
 	);
 	// internal function to save the inputQuery
 	const handleSource = ( query: string, populateResults: ( results: unknown[] ) => void ) => {
+		// With `showAllValues`, ArrowDown on a closed menu asks for every option with an empty
+		// query, whatever the input holds. Clearing the previous results closes the menu, so while
+		// a search for the typed text is pending, that request is ignored: the typed search opens
+		// the menu with its own results.
+		if ( ! query && isSearching && inputText() ) {
+			return;
+		}
 		setInputQuery( query );
+		setSourceQuery( query );
 		// user function to fetch the results has the precedence
 		if ( source ) {
 			const thisSearch = ++searchId.current;
@@ -440,10 +453,7 @@ const FormAutocomplete = ( {
 					return;
 				}
 				setIsSearching( false );
-				if (
-					results &&
-					( showAllValues || liveQuery.current.length >= Math.max( minLength, 1 ) )
-				) {
+				if ( results && ( showAllValues || inputText().length >= Math.max( minLength, 1 ) ) ) {
 					populateResults( results );
 				}
 			};
@@ -457,8 +467,9 @@ const FormAutocomplete = ( {
 					endSearch();
 					throw error;
 				}
-				if ( result instanceof Promise ) {
-					void result.finally( () => endSearch() );
+				// Any promise-like result, so one from another realm (an iframe) also ends the search.
+				if ( typeof ( result as PromiseLike< unknown > | undefined )?.then === 'function' ) {
+					void Promise.resolve( result ).finally( () => endSearch() );
 				}
 			};
 
@@ -489,6 +500,9 @@ const FormAutocomplete = ( {
 				sourceTimer.current = null;
 				runSource();
 			}, debounce );
+		} else if ( query.length && query.length < minLength ) {
+			// Only reached with `showAllValues`, as in the `source` branch.
+			populateResults( [] );
 		} else {
 			suggest( query, populateResults );
 		}
@@ -530,7 +544,6 @@ const FormAutocomplete = ( {
 		}
 
 		const onInput = () => {
-			liveQuery.current = input.value;
 			cancelShortSearch( input.value );
 			handleInputChange( input.value );
 		};
@@ -628,7 +641,9 @@ const FormAutocomplete = ( {
 						source={ handleSource }
 						defaultValue={ value }
 						displayMenu={ displayMenu }
-						minLength={ minLength }
+						// The vendor's status announces "Type in N or more characters" below `minLength`,
+						// but `showAllValues` lists every option for the empty query.
+						minLength={ showAllValues && ! sourceQuery ? 0 : minLength }
 						onConfirm={ onValueChange }
 						tNoResults={ isLoading ? loadingMessage : noOptionsMessage }
 						// The screen reader status otherwise announces "No search results" mid-search.
