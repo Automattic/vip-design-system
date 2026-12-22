@@ -124,9 +124,8 @@ export interface FormAutocompleteProps {
 	/**
 	 * Custom source function for fetching results. The field shows `loadingMessage` until
 	 * `populateResults` is called or, for a source that returns a promise, until the promise
-	 * settles. A source that throws or rejects also ends the search; the error is not caught.
-	 * A source that reports its own errors should return the handled promise
-	 * (`return request.catch( report )`), not the rejected one, or the rejection is reported again.
+	 * settles. A source that throws or rejects also ends the search. Async sources must catch and
+	 * report their own errors: a rejection is not reported here.
 	 * Results for a query that is no longer current are ignored. Typed as returning `unknown` so
 	 * both a plain callback and an async function are accepted.
 	 */
@@ -505,7 +504,7 @@ const FormAutocomplete = ( {
 				}
 			};
 			// Ends the search when the source throws or its promise settles, so an early return or a
-			// failed request doesn't leave the field loading. Errors still reach the caller.
+			// failed request doesn't leave the field loading.
 			const runSource = () => {
 				let result: unknown;
 				try {
@@ -516,7 +515,9 @@ const FormAutocomplete = ( {
 				}
 				// Any promise-like result, so one from another realm (an iframe) also ends the search.
 				if ( typeof ( result as PromiseLike< unknown > | undefined )?.then === 'function' ) {
-					void Promise.resolve( result ).finally( () => endSearch() );
+					// Not `finally`: its promise rejects again, even when the source handled the error.
+					const finish = () => endSearch();
+					void Promise.resolve( result ).then( finish, finish );
 				}
 			};
 

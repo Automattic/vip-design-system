@@ -422,6 +422,30 @@ describe( '<FormAutocomplete />', () => {
 			expect( screen.queryByText( 'Loading…' ) ).not.toBeInTheDocument();
 		} );
 
+		it( 'stops loading without an unhandled rejection when the source handled its error', async () => {
+			const onUnhandled = jest.fn();
+			process.on( 'unhandledRejection', onUnhandled );
+
+			try {
+				const { user } = await setup( {}, () => {
+					const request = Promise.reject( new Error( 'Search failed' ) );
+					void request.catch( () => {} );
+					return request;
+				} );
+
+				await user.keyboard( 'Cho' );
+				// Node reports unhandled rejections once the microtasks have run.
+				jest.useRealTimers();
+				await act( () => new Promise( resolve => setTimeout( resolve, 0 ) ) );
+
+				expect( spinner() ).not.toBeInTheDocument();
+				expect( screen.getByText( NO_RESULTS ) ).toBeInTheDocument();
+				expect( onUnhandled ).not.toHaveBeenCalled();
+			} finally {
+				process.off( 'unhandledRejection', onUnhandled );
+			}
+		} );
+
 		it( 'does not search after unmounting during the debounce', async () => {
 			const { source, unmount, user } = await setup( { debounce: 300, showAllValues: true } );
 			act( () => jest.advanceTimersByTime( 300 ) );
