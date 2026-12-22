@@ -298,6 +298,14 @@ describe( '<FormAutocomplete />', () => {
 			return { input, onSubmit, searches, source, unmount, user };
 		};
 
+		// Lets the vendor's 100 ms polling find an edit. Each step is its own `act`, because React
+		// renders between timers in a browser and only at the end of an `act` here.
+		const waitForPolling = () => {
+			for ( let step = 0; step < 3; step++ ) {
+				act( () => jest.advanceTimersByTime( 100 ) );
+			}
+		};
+
 		// Lets promises returned by a source settle.
 		const flushPromises = () => act( () => Promise.resolve() );
 
@@ -601,6 +609,63 @@ describe( '<FormAutocomplete />', () => {
 			expect( spinner() ).not.toBeInTheDocument();
 		} );
 
+		it.each( [
+			[ 'cleared', 0, '' ],
+			[ 'shortened below minLength', 3, 'Ch' ],
+		] )(
+			'stops loading when polling finds the input %s after the request started',
+			async ( _case, minLength, text ) => {
+				const { input, searches, user } = await setup( { minLength } );
+
+				await user.keyboard( 'Cho' );
+				expect( spinner() ).toBeInTheDocument();
+
+				// The source never answers this search.
+				( input as HTMLInputElement ).value = text;
+				waitForPolling();
+
+				expect( spinner() ).not.toBeInTheDocument();
+				expect( screen.queryByText( 'Loading…' ) ).not.toBeInTheDocument();
+
+				( input as HTMLInputElement ).value = 'Cho';
+				waitForPolling();
+				act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate' ] ) );
+
+				expect( searches.map( search => search.query ).slice( -2 ) ).toEqual( [ 'Cho', 'Cho' ] );
+				expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toBeInTheDocument();
+			}
+		);
+
+		it( 'does not start a debounced search when the input is cleared just before it', async () => {
+			const { input, searches, user } = await setup( { debounce: 300 } );
+
+			await user.keyboard( 'Cho' );
+			act( () => jest.advanceTimersByTime( 299 ) );
+			( input as HTMLInputElement ).value = '';
+			act( () => jest.advanceTimersByTime( 1 ) );
+
+			expect( searches ).toEqual( [] );
+			expect( spinner() ).not.toBeInTheDocument();
+		} );
+
+		it( 'keeps the pending search when the text is only gone between two polls', async () => {
+			const { input, searches, user } = await setup();
+
+			// The vendor polls every 100 ms from mount, and the pending search is checked 50 ms later.
+			act( () => jest.advanceTimersByTime( 50 ) );
+			await user.keyboard( 'Cho' );
+			act( () => jest.advanceTimersByTime( 90 ) );
+			( input as HTMLInputElement ).value = '';
+			act( () => jest.advanceTimersByTime( 20 ) );
+			( input as HTMLInputElement ).value = 'Cho';
+			waitForPolling();
+
+			expect( screen.getByText( 'Loading…' ) ).toBeInTheDocument();
+
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate' ] ) );
+			expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toBeInTheDocument();
+		} );
+
 		it( 'ignores results that arrive after the input is cleared', async () => {
 			const { input, searches, user } = await setup();
 
@@ -781,6 +846,7 @@ describe( '<FormAutocomplete />', () => {
 				const context = await setup( { showAllValues: true } );
 
 				await load( context );
+				waitForPolling();
 				await context.user.keyboard( '{Enter}' );
 
 				expect( context.searches[ context.searches.length - 1 ].query ).toBe( '' );

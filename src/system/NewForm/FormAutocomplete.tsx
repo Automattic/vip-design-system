@@ -451,6 +451,23 @@ const FormAutocomplete = ( {
 		[ cancelSearch ]
 	);
 
+	// The vendor finds edits that fire no `input` event by polling, and nothing tells us when one
+	// clears or shortens the query. So while a search is pending, this checks the query the vendor
+	// holds. The input alone isn't enough: the vendor doesn't search again for text that is only
+	// gone between two of its polls.
+	useEffect( () => {
+		if ( ! isSearching || showAllValues ) {
+			return;
+		}
+		const timer = setInterval( () => {
+			if ( acRef.current?.state.query.length < Math.max( minLength, 1 ) ) {
+				cancelShortSearch();
+			}
+		}, 100 );
+
+		return () => clearInterval( timer );
+	}, [ acRef, cancelShortSearch, isSearching, minLength, showAllValues ] );
+
 	const suggest = useCallback(
 		( query: string, populateResults: ( results: unknown[] ) => void ) => {
 			let data = options;
