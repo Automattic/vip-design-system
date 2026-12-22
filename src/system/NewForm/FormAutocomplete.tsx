@@ -118,6 +118,8 @@ export interface FormAutocompleteProps {
 	 * Custom source function for fetching results. The field shows `loadingMessage` until
 	 * `populateResults` is called or, for a source that returns a promise, until the promise
 	 * settles. A source that throws or rejects also ends the search; the error is not caught.
+	 * A source that reports its own errors should return the handled promise
+	 * (`return request.catch( report )`), not the rejected one, or the rejection is reported again.
 	 * Results for a query that is no longer current are ignored. Typed as returning `unknown` so
 	 * both a plain callback and an async function are accepted.
 	 */
@@ -446,6 +448,9 @@ const FormAutocomplete = ( {
 		// user function to fetch the results has the precedence
 		if ( source ) {
 			const thisSearch = ++searchId.current;
+			// Whether the input still holds a query that can show results. Edits the vendor finds by
+			// polling fire no `input` event, so `cancelShortSearch` doesn't see them.
+			const inputSearchable = () => showAllValues || inputText().length >= Math.max( minLength, 1 );
 			// Ends this search if it is still the latest, and shows its results unless the input has
 			// since been cleared or shortened below `minLength`.
 			const endSearch = ( results?: string[] ) => {
@@ -453,7 +458,7 @@ const FormAutocomplete = ( {
 					return;
 				}
 				setIsSearching( false );
-				if ( results && ( showAllValues || inputText().length >= Math.max( minLength, 1 ) ) ) {
+				if ( results && inputSearchable() ) {
 					populateResults( results );
 				}
 			};
@@ -498,6 +503,11 @@ const FormAutocomplete = ( {
 			}
 			sourceTimer.current = setTimeout( () => {
 				sourceTimer.current = null;
+				// Skips a search whose input was since cleared or shortened by a polled edit.
+				if ( ! inputSearchable() ) {
+					endSearch();
+					return;
+				}
 				runSource();
 			}, debounce );
 		} else if ( query.length && query.length < minLength ) {

@@ -541,6 +541,24 @@ describe( '<FormAutocomplete />', () => {
 				3,
 				( user: UserEvent, input: HTMLElement ) => user.type( input, '{Backspace}' ),
 			],
+			// Set without an `input` event, as speech recognition software does; the vendor's
+			// polling finds the edit.
+			[
+				'cleared without an input event',
+				0,
+				( _user: UserEvent, input: HTMLElement ) => {
+					( input as HTMLInputElement ).value = '';
+					return Promise.resolve();
+				},
+			],
+			[
+				'shortened below minLength without an input event',
+				3,
+				( _user: UserEvent, input: HTMLElement ) => {
+					( input as HTMLInputElement ).value = 'Ch';
+					return Promise.resolve();
+				},
+			],
 		] )( 'cancels a debounced search when the input is %s', async ( _case, minLength, edit ) => {
 			const { input, searches, user } = await setup( { debounce: 300, minLength } );
 
