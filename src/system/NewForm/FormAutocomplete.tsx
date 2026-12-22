@@ -35,6 +35,13 @@ export interface AutocompleteOption {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AutocompleteInstance = any;
 
+interface SourceSearch {
+	/** Waiting on its debounce or its results. */
+	isPending: boolean;
+	/** Escape closed the menu during this search, so its results must not open it again. */
+	isDismissed: boolean;
+}
+
 export interface FormAutocompleteProps {
 	/**
 	 * Whether to filter the options client-side as the user types.
@@ -81,7 +88,14 @@ export interface FormAutocompleteProps {
 	/** Whether the field is in a loading state. */
 	loading?: boolean;
 	/**
-	 * Minimum query length before the source callback fires.
+	 * Returns the message shown in place of `noOptionsMessage` while `loading` is true or a
+	 * `source` search is pending.
+	 * @default () => 'Loading…'
+	 */
+	loadingMessage?: () => string;
+	/**
+	 * Minimum query length before the source callback fires, or before `options` are suggested.
+	 * Shorter queries show no menu, and screen readers hear how many characters to type.
 	 * @default 0
 	 */
 	minLength?: number;
@@ -107,8 +121,15 @@ export interface FormAutocompleteProps {
 	 * @default false
 	 */
 	resetOnBlur?: boolean;
-	/** Custom source function for fetching results. */
-	source?: ( query: string, populateResults: ( results: string[] ) => void ) => void;
+	/**
+	 * Custom source function for fetching results. The field shows `loadingMessage` until
+	 * `populateResults` is called or, for a source that returns a promise, until the promise
+	 * settles. A source that throws or rejects also ends the search. Async sources must catch and
+	 * report their own errors: a rejection is not reported here.
+	 * Results for a query that is no longer current are ignored. Typed as returning `unknown` so
+	 * both a plain callback and an async function are accepted.
+	 */
+	source?: ( query: string, populateResults: ( results: string[] ) => void ) => unknown;
 	/** The current value. */
 	value?: string;
 	/**
@@ -224,6 +245,7 @@ const FormAutocomplete = ( {
 	isInline,
 	label,
 	loading,
+	loadingMessage = () => 'Loading…',
 	minLength = 0,
 	noOptionsMessage = () => 'No results found. Type to search.',
 	onChange = noop,
@@ -241,17 +263,69 @@ const FormAutocomplete = ( {
 }: FormAutocompleteProps ) => {
 	const inputId = id ?? forLabel;
 	const [ isDirty, setIsDirty ] = useState( false );
-	const [ sourceDebounceTimeout, setSourceDebounceTimeout ] = useState< ReturnType<
-		typeof setTimeout
-	> | null >( null );
 	const [ selectedValue, setSelectedValue ] = useState( value || '' );
 	const [ inputQuery, setInputQuery ] = useState( value );
 	const debounceTimeout = React.useRef< ReturnType< typeof setTimeout > | null >( null );
+	// Whether a `source` search is waiting on its debounce or its results. The vendor
+	// autocomplete shows `tNoResults` whenever it holds no options, searching or not.
+	const [ isSearching, setIsSearching ] = useState( false );
+	// The last query the vendor asked results for. Unlike `inputQuery`, blur and confirm don't
+	// change it.
+	const [ sourceQuery, setSourceQuery ] = useState( value ?? '' );
+	// The latest `source` search, or null once it is cancelled. An older one can't end it or
+	// overwrite its results.
+	const latestSearch = React.useRef< SourceSearch | null >( null );
+	// The debounce timer of the pending `source` search.
+	const sourceTimer = React.useRef< ReturnType< typeof setTimeout > | null >( null );
 	const wrapperRef = React.useRef< HTMLDivElement >( null );
+	const getInput = useCallback(
+		() => wrapperRef.current?.querySelector< HTMLInputElement >( 'input[role="combobox"]' ),
+		[]
+	);
+	// The input's current text. The vendor's `state.query` still holds the previous query while a
+	// synchronous `source` runs, and its polling for edits that fire no `input` event (from
+	// assistive software) calls `source` without our listener seeing the change.
+	const inputText = useCallback( () => getInput()?.value ?? '', [ getInput ] );
 	const fallbackRef = React.useRef< AutocompleteInstance >( null );
 	const acRef = (
 		ref && typeof ref !== 'function' ? ref : fallbackRef
 	) as React.MutableRefObject< AutocompleteInstance >;
+
+	// Whether the input holds a query that can show results. Edits the vendor finds by polling fire
+	// no `input` event, so `cancelShortSearch` doesn't see them.
+	const inputSearchable = () => showAllValues || inputText().length >= Math.max( minLength, 1 );
+
+	// Whether a search is about to open the menu. Clearing the previous results closes it, so until
+	// then the vendor handles keys as if nothing were open.
+	const isAwaitingResults = () => {
+		const search = latestSearch.current;
+		return Boolean( search?.isPending && ! search.isDismissed && inputSearchable() );
+	};
+
+	// Drops the latest search: it never starts if it is still debounced, and its results are ignored.
+	const cancelSearch = useCallback( () => {
+		if ( sourceTimer.current ) {
+			clearTimeout( sourceTimer.current );
+			sourceTimer.current = null;
+		}
+		latestSearch.current = null;
+	}, [] );
+
+	// Without `showAllValues` the vendor doesn't call `source` once the input is cleared or
+	// shortened below `minLength`, so the pending search is cancelled here. Only refs change
+	// right away: state set from the `input` listener would re-render before the vendor's handler
+	// runs (see `handleInputChange`), so the loading state ends a task later.
+	const cancelShortSearch = useCallback( () => {
+		if ( ! latestSearch.current || inputText().length >= Math.max( minLength, 1 ) ) {
+			return;
+		}
+		cancelSearch();
+		setTimeout( () => {
+			if ( ! latestSearch.current ) {
+				setIsSearching( false );
+			}
+		}, 0 );
+	}, [ cancelSearch, inputText, minLength ] );
 
 	const SelectLabel = () => (
 		<Label required={ required } htmlFor={ inputId }>
@@ -282,12 +356,18 @@ const FormAutocomplete = ( {
 	const resetInputState = useCallback( () => {
 		if ( resetOnBlur && acRef?.current && inputQuery !== selectedValue ) {
 			// resets the input field to the selected value or the empty string
-			acRef.current.setState( {
-				...acRef.current.state,
-				query: inputQuery && inputQuery !== '' ? selectedValue ?? '' : '', // selected value should not be null or the component will crash
-			} );
+			const query = inputQuery && inputQuery !== '' ? selectedValue ?? '' : ''; // selected value should not be null or the component will crash
+			acRef.current.setState( { ...acRef.current.state, query } );
+			// The pending search was for the text this replaces. Checked a task later: the vendor's own
+			// blur handler can still put that text back.
+			setTimeout( () => {
+				if ( inputText() === query ) {
+					cancelSearch();
+					setIsSearching( false );
+				}
+			}, 0 );
 		}
-	}, [ acRef, resetOnBlur, inputQuery, selectedValue ] );
+	}, [ acRef, cancelSearch, inputText, resetOnBlur, inputQuery, selectedValue ] );
 	// sets the internal state variables and calls the onChange callback
 	const setAutocompleteState = useCallback(
 		( inputValue: string | null ) => {
@@ -302,6 +382,9 @@ const FormAutocomplete = ( {
 	const onValueChange = useCallback(
 		( inputValue: string | null ) => {
 			if ( inputValue ) {
+				// Late results would open the menu again over the picked option.
+				cancelSearch();
+				setIsSearching( false );
 				setAutocompleteState( inputValue );
 			} else if ( resetOnBlur && inputQuery !== selectedValue ) {
 				if ( inputQuery && inputQuery !== '' ) {
@@ -313,7 +396,7 @@ const FormAutocomplete = ( {
 				}
 			}
 		},
-		[ setAutocompleteState, resetOnBlur, inputQuery, selectedValue ]
+		[ cancelSearch, setAutocompleteState, resetOnBlur, inputQuery, selectedValue ]
 	);
 
 	const handleTypeChange = useCallback(
@@ -363,9 +446,27 @@ const FormAutocomplete = ( {
 			if ( debounceTimeout.current ) {
 				clearTimeout( debounceTimeout.current );
 			}
+			cancelSearch();
 		},
-		[]
+		[ cancelSearch ]
 	);
+
+	// The vendor finds edits that fire no `input` event by polling, and nothing tells us when one
+	// clears or shortens the query. So while a search is pending, this checks the query the vendor
+	// holds. The input alone isn't enough: the vendor doesn't search again for text that is only
+	// gone between two of its polls.
+	useEffect( () => {
+		if ( ! isSearching || showAllValues ) {
+			return;
+		}
+		const timer = setInterval( () => {
+			if ( acRef.current?.state.query.length < Math.max( minLength, 1 ) ) {
+				cancelShortSearch();
+			}
+		}, 100 );
+
+		return () => clearInterval( timer );
+	}, [ acRef, cancelShortSearch, isSearching, minLength, showAllValues ] );
 
 	const suggest = useCallback(
 		( query: string, populateResults: ( results: unknown[] ) => void ) => {
@@ -379,26 +480,96 @@ const FormAutocomplete = ( {
 	);
 	// internal function to save the inputQuery
 	const handleSource = ( query: string, populateResults: ( results: unknown[] ) => void ) => {
+		// With `showAllValues`, ArrowDown on a closed menu asks for every option with an empty
+		// query, whatever the input holds. While a search for the typed text is pending, that
+		// request is ignored: the typed search opens the menu with its own results.
+		if ( ! query && inputText() && isAwaitingResults() ) {
+			return;
+		}
 		setInputQuery( query );
+		setSourceQuery( query );
+		const clearResults = () => {
+			// The vendor can find an edit by polling while an option has the focus, which would be
+			// lost with the option.
+			if ( wrapperRef.current?.querySelector( '[role="option"]:focus' ) ) {
+				getInput()?.focus();
+			}
+			populateResults( [] );
+		};
 		// user function to fetch the results has the precedence
 		if ( source ) {
-			if ( ! debounce ) {
-				source( query, populateResults as ( results: string[] ) => void );
+			cancelSearch();
+			const search: SourceSearch = { isPending: true, isDismissed: false };
+			latestSearch.current = search;
+			// Ends this search if it is still the latest, and shows its results unless the input has
+			// since been cleared or shortened below `minLength`.
+			const endSearch = ( results?: string[] ) => {
+				if ( search !== latestSearch.current ) {
+					return;
+				}
+				search.isPending = false;
+				setIsSearching( false );
+				if ( ! results || ! inputSearchable() ) {
+					return;
+				}
+				if ( search.isDismissed ) {
+					// Kept for when the focus returns to the field, as the vendor does with the options
+					// of a menu that Escape closes. Its own callback would open the menu.
+					acRef.current?.setState( { menuOpen: false, options: results } );
+				} else {
+					populateResults( results );
+				}
+			};
+			// Ends the search when the source throws or its promise settles, so an early return or a
+			// failed request doesn't leave the field loading.
+			const runSource = () => {
+				let result: unknown;
+				try {
+					result = source( query, endSearch );
+				} catch ( error ) {
+					endSearch();
+					throw error;
+				}
+				// Any promise-like result, so one from another realm (an iframe) also ends the search.
+				if ( typeof ( result as PromiseLike< unknown > | undefined )?.then === 'function' ) {
+					// Not `finally`: its promise rejects again, even when the source handled the error.
+					const finish = () => endSearch();
+					void Promise.resolve( result ).then( finish, finish );
+				}
+			};
+
+			// Only reached with `showAllValues`: otherwise the vendor doesn't call `source` below
+			// `minLength`. Clearing the options closes the menu; the vendor shows no row here.
+			if ( query.length && query.length < minLength ) {
+				endSearch();
+				clearResults();
 				return;
 			}
-			if ( sourceDebounceTimeout ) {
-				clearTimeout( sourceDebounceTimeout );
-				setSourceDebounceTimeout( null );
-			}
 
-			if ( ! query.length || query.length >= minLength ) {
-				setSourceDebounceTimeout(
-					setTimeout( () => {
-						source( query, populateResults as ( results: string[] ) => void );
-						setSourceDebounceTimeout( null );
-					}, debounce )
-				);
+			setIsSearching( true );
+			// Replaces the previous query's results with the loading message, so they are neither
+			// shown nor picked as this query's. Skipped for the same query, which the vendor asks for
+			// again on a click with `showAllValues`, and for the empty one: `showAllValues` opens the
+			// menu with it and a callback that focuses the first option, which must exist.
+			if ( query.length && query !== sourceQuery ) {
+				clearResults();
 			}
+			if ( ! debounce ) {
+				runSource();
+				return;
+			}
+			sourceTimer.current = setTimeout( () => {
+				sourceTimer.current = null;
+				// Skips a search whose input was since cleared or shortened by a polled edit.
+				if ( ! inputSearchable() ) {
+					endSearch();
+					return;
+				}
+				runSource();
+			}, debounce );
+		} else if ( query.length && query.length < minLength ) {
+			// Only reached with `showAllValues`, as in the `source` branch.
+			clearResults();
 		} else {
 			suggest( query, populateResults );
 		}
@@ -439,12 +610,15 @@ const FormAutocomplete = ( {
 			return;
 		}
 
-		const onInput = () => handleInputChange( input.value );
+		const onInput = () => {
+			cancelShortSearch();
+			handleInputChange( input.value );
+		};
 
 		input.addEventListener( 'input', onInput );
 
 		return () => input.removeEventListener( 'input', onInput );
-	}, [ handleInputChange ] );
+	}, [ cancelShortSearch, handleInputChange ] );
 
 	useEffect( () => {
 		const input = global.document.getElementById( inputId );
@@ -503,10 +677,30 @@ const FormAutocomplete = ( {
 
 		return () => input.removeEventListener( 'blur', onBlur );
 	}, [ inputId, resetInputState ] );
+
+	// The vendor only keeps Enter from submitting the form while its own menu is open.
+	const handleKeyDown = ( event: React.KeyboardEvent ) => {
+		if ( event.key === 'Enter' && isAwaitingResults() ) {
+			event.preventDefault();
+		} else if ( event.key === 'Escape' && latestSearch.current ) {
+			latestSearch.current.isDismissed = true;
+		}
+	};
+	// The vendor shows its menu again when the focus returns to the field.
+	const handleFocus = () => {
+		if ( latestSearch.current ) {
+			latestSearch.current.isDismissed = false;
+		}
+	};
+
+	const isLoading = loading || isSearching;
 	return (
+		// eslint-disable-next-line jsx-a11y/no-static-element-interactions -- only handles keys bubbling up from the input inside; the wrapper is not a control
 		<div
 			ref={ wrapperRef }
 			className={ classNames( 'vip-form-autocomplete-component', className ) }
+			onKeyDown={ handleKeyDown }
+			onFocus={ handleFocus }
 		>
 			{ label && ! isInline && <SelectLabel /> }
 
@@ -526,20 +720,25 @@ const FormAutocomplete = ( {
 						id={ inputId }
 						name={ name }
 						aria-describedby={ ariaDescribedBy }
-						aria-busy={ loading }
+						aria-busy={ isLoading }
 						showAllValues={ showAllValues }
 						ref={ acRef }
 						source={ handleSource }
 						defaultValue={ value }
 						displayMenu={ displayMenu }
+						// The vendor's status announces "Type in N or more characters" below `minLength`,
+						// but `showAllValues` lists every option for the empty query.
+						minLength={ showAllValues && ! sourceQuery ? 0 : minLength }
 						onConfirm={ onValueChange }
-						tNoResults={ noOptionsMessage }
+						tNoResults={ isLoading ? loadingMessage : noOptionsMessage }
+						// The screen reader status otherwise announces "No search results" mid-search.
+						tStatusNoResults={ isLoading ? loadingMessage : undefined }
 						required={ required }
 						dropdownArrow={ showAllValues ? dropdownArrow : () => '' }
 						{ ...props }
 					/>
 
-					{ loading && <FormSelectLoading sx={ { right: showAllValues ? 7 : 3 } } /> }
+					{ isLoading && <FormSelectLoading sx={ { right: showAllValues ? 7 : 3 } } /> }
 				</FormSelectContent>
 			</div>
 

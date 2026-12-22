@@ -140,6 +140,7 @@ export const WithSlowSearchAndDebounce = {
 		minLength: 3,
 		required: true,
 		debounce: 500,
+		loadingMessage: () => 'Searching desserts…',
 		source: ( query: string, populateResults: ( results: string[] ) => void ) => {
 			if ( ! query || query.length >= 3 ) {
 				setTimeout( () => {
