@@ -423,9 +423,11 @@ describe( '<FormAutocomplete />', () => {
 		} );
 
 		it( 'does not search after unmounting during the debounce', async () => {
-			const { input, source, unmount, user } = await setup( { debounce: 300 } );
+			const { source, unmount, user } = await setup( { debounce: 300, showAllValues: true } );
+			act( () => jest.advanceTimersByTime( 300 ) );
+			source.mockClear();
 
-			await user.type( input, 'Cho' );
+			await user.keyboard( 'Cho' );
 			unmount();
 			act( () => jest.advanceTimersByTime( 300 ) );
 
@@ -611,6 +613,16 @@ describe( '<FormAutocomplete />', () => {
 			expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toHaveFocus();
 		} );
 
+		it( 'focuses the first result when ArrowDown is pressed while an empty field loads', async () => {
+			const { input, searches } = await setup( { showAllValues: true } );
+
+			fireEvent.keyDown( input, { keyCode: 40 } );
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate', 'Vanilla' ] ) );
+
+			expect( searches.map( search => search.query ) ).toEqual( [ '', '' ] );
+			expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toHaveFocus();
+		} );
+
 		it( 'keeps a pending typed search when ArrowDown is pressed with showAllValues', async () => {
 			const { input, searches, user } = await setup( { debounce: 300, showAllValues: true } );
 
@@ -684,13 +696,240 @@ describe( '<FormAutocomplete />', () => {
 			expect( onSubmit ).toHaveBeenCalledTimes( 1 );
 		} );
 
-		it( 'submits the form on Enter in an empty field while showAllValues loads', async () => {
-			const { onSubmit, searches, user } = await setup( { showAllValues: true } );
+		// The vendor searches again only when the length changes, so the pending search goes on.
+		it.each( [
+			[ 'typed', ( input: HTMLElement ) => fireEvent.input( input, { target: { value: 'Chi' } } ) ],
+			[
+				'found by polling',
+				( input: HTMLElement ) => {
+					( input as HTMLInputElement ).value = 'Chi';
+					act( () => jest.advanceTimersByTime( 100 ) );
+				},
+			],
+		] )(
+			'does not submit the form on Enter after an edit of the same length %s',
+			async ( _case, edit ) => {
+				const { input, onSubmit, searches, user } = await setup();
 
+				await user.keyboard( 'Cho' );
+				edit( input );
+				await user.keyboard( '{Enter}' );
+
+				expect( searches[ searches.length - 1 ].query ).toBe( 'Cho' );
+				expect( screen.getByText( 'Loading…' ) ).toBeInTheDocument();
+				expect( onSubmit ).not.toHaveBeenCalled();
+			}
+		);
+
+		it( 'keeps the search typed after Escape when Enter or ArrowDown is pressed', async () => {
+			const { input, onSubmit, searches, user } = await setup( { showAllValues: true } );
+
+			await user.keyboard( 'Cho' );
+			fireEvent.keyDown( input, { keyCode: 27 } );
+			await user.keyboard( 'c' );
+			await user.keyboard( '{Enter}' );
+			fireEvent.keyDown( input, { keyCode: 40 } );
+
+			expect( onSubmit ).not.toHaveBeenCalled();
+			expect( searches[ searches.length - 1 ].query ).toBe( 'Choc' );
+		} );
+
+		it.each< [ string, ( context: Awaited< ReturnType< typeof setup > > ) => Promise< void > ] >( [
+			[ 'the field is focused', async () => {} ],
+			[
+				'the field is emptied',
+				async ( { searches, user } ) => {
+					act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate', 'Vanilla' ] ) );
+					await user.keyboard( 'C{Backspace}' );
+				},
+			],
+			[
+				'ArrowDown follows a query without results',
+				async ( { input, searches, user } ) => {
+					await user.keyboard( 'Zzz' );
+					act( () => searches[ searches.length - 1 ].populate( [] ) );
+					fireEvent.keyDown( input, { keyCode: 40 } );
+				},
+			],
+		] )(
+			'does not submit the form on Enter while every option loads after %s',
+			async ( _case, load ) => {
+				const context = await setup( { showAllValues: true } );
+
+				await load( context );
+				await context.user.keyboard( '{Enter}' );
+
+				expect( context.searches[ context.searches.length - 1 ].query ).toBe( '' );
+				expect( spinner() ).toBeInTheDocument();
+				expect( context.onSubmit ).not.toHaveBeenCalled();
+			}
+		);
+
+		it( 'submits the form on Enter below minLength with showAllValues', async () => {
+			const { onSubmit, user } = await setup( { minLength: 3, showAllValues: true } );
+
+			await user.keyboard( 'Ch' );
 			await user.keyboard( '{Enter}' );
 
-			expect( searches.map( search => search.query ) ).toEqual( [ '' ] );
 			expect( onSubmit ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'keeps the menu closed when results arrive after an option is picked', async () => {
+			const { input, onSubmit, searches, user } = await setup( { showAllValues: true } );
+
+			await user.keyboard( 'Cho' );
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate' ] ) );
+			// Emptying the field loads every option while the previous ones are still listed.
+			await user.clear( input );
+			await user.click( screen.getByRole( 'option', { name: 'Chocolate' } ) );
+
+			expect( searches[ searches.length - 1 ].query ).toBe( '' );
+			expect( spinner() ).not.toBeInTheDocument();
+
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate', 'Vanilla' ] ) );
+			await user.keyboard( '{Enter}' );
+
+			expect( input ).toHaveValue( 'Chocolate' );
+			expect( input ).toHaveAttribute( 'aria-expanded', 'false' );
+			expect( onSubmit ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'submits the form on Enter after polling finds the query shortened below minLength', async () => {
+			const { input, onSubmit, searches, user } = await setup( { minLength: 3 } );
+
+			await user.keyboard( 'Cho' );
+			( input as HTMLInputElement ).value = 'Ch';
+			act( () => jest.advanceTimersByTime( 100 ) );
+			await user.keyboard( '{Enter}' );
+			act( () => searches[ 0 ].populate( [ 'Chocolate' ] ) );
+
+			expect( searches.map( search => search.query ) ).toEqual( [ 'Cho' ] );
+			expect( onSubmit ).toHaveBeenCalledTimes( 1 );
+			expect( screen.queryByRole( 'option' ) ).not.toBeInTheDocument();
+		} );
+
+		it( 'keeps the menu closed when results arrive after Escape', async () => {
+			const { input, searches, user } = await setup( { showAllValues: true } );
+
+			await user.keyboard( 'Cho' );
+			fireEvent.keyDown( input, { keyCode: 27 } );
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate' ] ) );
+
+			expect( input ).toHaveAttribute( 'aria-expanded', 'false' );
+			expect( spinner() ).not.toBeInTheDocument();
+
+			fireEvent.keyDown( input, { keyCode: 40 } );
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate', 'Vanilla' ] ) );
+
+			expect( searches[ searches.length - 1 ].query ).toBe( '' );
+			expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toHaveFocus();
+		} );
+
+		it.each( [
+			[ 'before', true ],
+			[ 'after', false ],
+		] )(
+			'shows the results of a search dismissed with Escape when they arrive %s focus returns',
+			async ( _case, arrivesFirst ) => {
+				const { input, searches, user } = await setup();
+				const answer = () =>
+					act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate' ] ) );
+
+				await user.keyboard( 'Cho' );
+				fireEvent.keyDown( input, { keyCode: 27 } );
+				await user.tab();
+				if ( arrivesFirst ) {
+					answer();
+				}
+				await user.tab( { shift: true } );
+				if ( ! arrivesFirst ) {
+					answer();
+				}
+
+				expect( input ).toHaveAttribute( 'aria-expanded', 'true' );
+				expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toBeInTheDocument();
+				expect( screen.queryByText( NO_RESULTS ) ).not.toBeInTheDocument();
+			}
+		);
+
+		it( 'shows every answer of a source that populates twice', async () => {
+			const { searches, user } = await setup();
+
+			await user.keyboard( 'Cho' );
+			act( () => searches[ searches.length - 1 ].populate( [ 'Cached' ] ) );
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate' ] ) );
+
+			expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toBeInTheDocument();
+			expect( screen.queryByRole( 'option', { name: 'Cached' } ) ).not.toBeInTheDocument();
+		} );
+
+		// With `showAllValues` the vendor asks for the same query again on a click.
+		it( 'keeps the results when the field is clicked with showAllValues', async () => {
+			const { input, searches, user } = await setup( { showAllValues: true } );
+
+			await user.keyboard( 'Cho' );
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate' ] ) );
+			await user.click( input );
+
+			expect( searches.map( search => search.query ).slice( -2 ) ).toEqual( [ 'Cho', 'Cho' ] );
+			expect( input ).toHaveAttribute( 'aria-expanded', 'true' );
+			expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toBeInTheDocument();
+		} );
+
+		it( 'moves the focus to the input when an edit found by polling removes the focused option', async () => {
+			const { input, searches, user } = await setup();
+
+			await user.keyboard( 'Cho' );
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate' ] ) );
+			fireEvent.keyDown( input, { keyCode: 40 } );
+			expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toHaveFocus();
+
+			( input as HTMLInputElement ).value = 'Choco';
+			act( () => jest.advanceTimersByTime( 100 ) );
+
+			expect( input ).toHaveFocus();
+			expect( screen.getByText( 'Loading…' ) ).toBeInTheDocument();
+		} );
+
+		it.each( [
+			[ 'empties the field', '' ],
+			[ 'restores the picked option', 'Chocolate' ],
+		] )( 'drops the pending search when resetOnBlur %s', async ( _case, picked ) => {
+			const { input, searches, user } = await setup( { resetOnBlur: true } );
+
+			await user.keyboard( 'Cho' );
+			if ( picked ) {
+				act( () => searches[ searches.length - 1 ].populate( [ picked ] ) );
+				await user.click( screen.getByRole( 'option', { name: picked } ) );
+				await user.keyboard( 's' );
+			}
+			expect( spinner() ).toBeInTheDocument();
+
+			// The browser renders between the `blur` and `focusout` events of a user's Tab.
+			fireEvent( input, new FocusEvent( 'blur' ) );
+			act( () => jest.advanceTimersByTime( 10 ) );
+
+			expect( input ).toHaveValue( picked );
+			expect( spinner() ).not.toBeInTheDocument();
+
+			act( () => searches[ searches.length - 1 ].populate( [ 'Vanilla' ] ) );
+			expect( screen.queryByRole( 'option', { name: 'Vanilla' } ) ).not.toBeInTheDocument();
+		} );
+
+		// When a script moves the focus, the vendor's blur handler puts the typed text back.
+		it( 'keeps the pending search when resetOnBlur leaves the typed text in place', async () => {
+			const { input, searches, user } = await setup( { resetOnBlur: true } );
+
+			await user.keyboard( 'Cho' );
+			act( () => screen.getByRole( 'button', { name: 'Save' } ).focus() );
+			act( () => jest.advanceTimersByTime( 10 ) );
+			act( () => input.focus() );
+
+			expect( input ).toHaveValue( 'Cho' );
+			expect( screen.getByText( 'Loading…' ) ).toBeInTheDocument();
+
+			act( () => searches[ searches.length - 1 ].populate( [ 'Chocolate' ] ) );
+			expect( screen.getByRole( 'option', { name: 'Chocolate' } ) ).toBeInTheDocument();
 		} );
 
 		it( 'announces the loading message, not "No search results", during a slow search', async () => {
